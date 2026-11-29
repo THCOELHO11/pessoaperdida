@@ -27,3 +27,24 @@ INSTALAR NO CELULAR (apos publicar)
 
 AO PUBLICAR UMA NOVA VERSAO: mude o numero em sw.js (CACHE_VERSION = 'busca-pp-v2', v3...)
 para os aparelhos receberem a atualizacao.
+
+VERIFICACAO DO NUMERO FUNCIONAL (botao "Gerar PDF completo")
+- O PDF completo so e gerado apos o militar informar um NF que exista na
+  planilha de militares. Nome completo + NF saem no rodape de todas as paginas.
+- A consulta e feita por api/nf.js (na Vercel). O link da planilha NAO fica no
+  codigo (o repositorio e publico): ele vai numa variavel de ambiente.
+- Configurar: Vercel > projeto > Settings > Environment Variables
+    PLANILHA_NF_URL = link da planilha Google
+  (compartilhada como "Qualquer pessoa com o link: Leitor", ou "Publicar na Web" em CSV).
+  Depois: Deployments > Redeploy.
+- Colunas detectadas automaticamente: "NF"/"Numero Funcional", "Nome completo"/"Nome"
+  e, se houver, "Posto"/"Graduacao". Se os nomes forem outros, defina tambem
+  PLANILHA_COL_NF, PLANILHA_COL_NOME e PLANILHA_COL_POSTO com o titulo exato da coluna.
+- Sem internet: aceita um NF ja verificado naquele aparelho nos ultimos 30 dias.
+
+FORMULARIO PUBLICO (botao "Gerar Formulario Publico")
+- So foto, nome, apelido, idade, genero, altura, peso, cabelo, barba, vestuario,
+  objetos, ultimo avistamento e veiculo (sem placa) + telefones 193/190.
+- Ficam de fora: saude fisica e mental, medicacao, drogas/alcool, raca, perfil,
+  categoria, RG, enderecos, telefones, solicitante, placa e comentarios.
+- O PDF publico nao leva os dados embutidos (nao pode ser importado de volta).

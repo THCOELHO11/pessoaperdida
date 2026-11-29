@@ -264,6 +264,10 @@
   #modal .mtitle{font-weight:700;font-size:15px;margin-bottom:8px;}
   #modal .mbody{font-size:13.5px;color:var(--text-dim);margin-bottom:16px;line-height:1.5;}
   #modal .mrow{display:flex;gap:8px;justify-content:flex-end;}
+  #modal .minput{width:100%;background:var(--panel-2);border:1px solid var(--border-2);border-radius:7px;padding:10px 11px;font-size:16px;color:var(--text);margin-bottom:8px;}
+  #modal .minput:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow);}
+  #modal .merr{font-size:12.5px;color:#ffb3ab;min-height:18px;margin-bottom:10px;line-height:1.4;}
+  #modal .merr.ok{color:var(--text-dim);}
 
 
   /* =====================================================
@@ -1308,7 +1312,7 @@ function drawSidebarBlock(pb, x, y, width, title, pairs){
   });
   return y-6;
 }
-function drawSidebar(pb, ficha, imgDims){
+function drawSidebar(pb, ficha, imgDims, pub){
   const d = ficha.data;
   const sideTop = PDF_H-HEADER_H;
   pb.rectFill(0, 0, SIDEBAR_W, sideTop, COLOR.sidebar);
@@ -1332,7 +1336,9 @@ function drawSidebar(pb, ficha, imgDims){
   wrapLine(d.nomeVitima||'Nome não informado', SIDEBAR_W-2*sx, 13, true).forEach(ln=>{ pb.text(sx, sy, ln, {size:13, bold:true, color:COLOR.white}); sy-=16; });
   sy -= 2;
 
-  if(d.perfilIdentificado){
+  /* versão pública: perfil (ex.: "idoso com Alzheimer") e categoria do desaparecimento
+     revelam saúde/circunstâncias da pessoa — dados sensíveis, ficam de fora */
+  if(d.perfilIdentificado && !pub){
     const pw = SIDEBAR_W-2*sx;
     const plines = wrapLine(d.perfilIdentificado, pw-16, 9.5, true).slice(0,4);
     const boxH = plines.length*12 + 10;
@@ -1342,14 +1348,14 @@ function drawSidebar(pb, ficha, imgDims){
     sy -= boxH+10;
   }
 
-  if(d.categoriaDesap){
+  if(d.categoriaDesap && !pub){
     pb.text(sx, sy, 'CATEGORIA DE DESAPARECIMENTO', {size:7, color:COLOR.accent, bold:true}); sy-=12;
     pb.text(sx, sy, d.categoriaDesap, {size:10.5, color:COLOR.white, bold:true}); sy-=20;
   }
 
   sy = drawSidebarBlock(pb, sx, sy, SIDEBAR_W-2*sx, 'CARACTERÍSTICAS', [
     ['Idade', d.idade],['Gênero', d.genero],['Altura', d.altura],['Peso', d.peso],
-    ['Raça', d.raca],['Cabelo', d.corTamCabelo],['Barba/Bigode', d.barbaBigode],
+    ['Raça', pub ? '' : d.raca],['Cabelo', d.corTamCabelo],['Barba/Bigode', d.barbaBigode],
   ]);
   sy -= 6;
   sy = drawSidebarBlock(pb, sx, sy, SIDEBAR_W-2*sx, 'VESTUÁRIO', [
@@ -1359,10 +1365,11 @@ function drawSidebar(pb, ficha, imgDims){
   ]);
 }
 
-function drawPage(pb, ficha, imgDims, items, pageNum, totalPages){
-  drawBrandHeader(pb, 'FORMULÁRIO - PESSOA PERDIDA');
+function drawPage(pb, ficha, imgDims, items, pageNum, totalPages, mode){
+  mode = mode || {};
+  drawBrandHeader(pb, mode.pub ? 'PESSOA DESAPARECIDA' : 'FORMULÁRIO - PESSOA PERDIDA');
 
-  drawSidebar(pb, ficha, imgDims);
+  drawSidebar(pb, ficha, imgDims, !!mode.pub);
 
   items.forEach(item=>{
     if(item.type==='header'){ drawSectionHeader(pb, item.y, item.section, item.continued); return; }
@@ -1373,13 +1380,26 @@ function drawPage(pb, ficha, imgDims, items, pageNum, totalPages){
     if(item.last) pb.rectFill(MC_X, item.y-LINE_H+1, MC_W, 0.6, COLOR.line);
   });
 
-  pb.text(MARGIN, 16, 'CBMES — Formulário - Pessoa Perdida  ·  ID '+ficha.id.slice(-8), {size:7, color:[150,145,144]});
+  if(mode.pub){
+    pb.text(MARGIN, 16, 'CBMES — Formulário Público  ·  sem dados pessoais sensíveis (LGPD — Lei 13.709/2018)', {size:7, color:[150,145,144]});
+  } else {
+    pb.text(MARGIN, 16, 'CBMES — Formulário - Pessoa Perdida  ·  ID '+ficha.id.slice(-8)+'  ·  DOCUMENTO RESTRITO', {size:7, color:[150,145,144]});
+  }
   pb.text(PDF_W-90, 16, 'Pág. '+pageNum+'/'+totalPages, {size:7.5, color:COLOR.textDim});
+
+  /* rodapé de responsabilidade: militar que emitiu (nome completo + NF), em todas as páginas */
+  if(mode.emissor){
+    const e = mode.emissor;
+    const who = (e.posto ? e.posto+' ' : '')+e.nome;
+    const line = 'Emitido por: '+who+'  ·  NF '+e.nf+'  ·  '+fmtDate(e.emitidoEm);
+    pb.rectFill(MC_X, 35, MC_W, 0.6, COLOR.line);
+    pb.text(MC_X, 26, wrapLine(line, MC_W, 7.4, true)[0], {size:7.4, bold:true, color:[60,56,56]});
+  }
 }
 
 
 
-function buildPdf(ficha){
+function renderFichaPdf(ficha, sections, mode, title, keywords){
   const images = [{name:'ImCrest', w:CREST_W, h:CREST_H, b64:CREST_JPEG_B64}];
   let imgW=0, imgH=0;
   const foto = ficha.data.foto;
@@ -1387,17 +1407,161 @@ function buildPdf(ficha){
     imgW = foto.w; imgH = foto.h;
     images.push({name:'Im1', w:imgW, h:imgH, b64:foto.base64});
   }
-  const pages = layoutFlowPages(buildFlowItems(buildMainSectionsData(ficha)));
+  const pages = layoutFlowPages(buildFlowItems(sections));
   const total = pages.length;
   const pageStreams = pages.map((items,i)=>{
     const pb = new PageBuilder();
-    drawPage(pb, ficha, {imgW,imgH}, items, i+1, total);
+    drawPage(pb, ficha, {imgW,imgH}, items, i+1, total, mode);
     return pb.stream();
   });
-  return assemblePdf({
-    pageStreams, images,
-    title:'Formulario - Pessoa Perdida',
-    keywords: encodeKeywords('FICHA_V1:', ficha.data)
+  return assemblePdf({ pageStreams, images, title, keywords });
+}
+
+/* PDF completo (restrito): exige o militar emissor (NF verificado na planilha) */
+function buildPdf(ficha, emissor){
+  if(!emissor || !emissor.nome || !emissor.nf) throw new Error('Número Funcional não verificado.');
+  return renderFichaPdf(ficha, buildMainSectionsData(ficha), {emissor},
+    'Formulario - Pessoa Perdida', encodeKeywords('FICHA_V1:', ficha.data));
+}
+
+
+/* =========================================================
+   FORMULÁRIO PÚBLICO — somente dados NÃO sensíveis (LGPD, Lei 13.709/2018)
+   Lista de PERMISSÃO: só entra o que está aqui. Qualquer campo novo do
+   questionário fica FORA do público até ser incluído explicitamente.
+   Ficam de fora: saúde física/mental, medicação, drogas/álcool, raça,
+   perfil/categoria, RG, endereços, telefones, dados do solicitante,
+   placa do veículo, comentários livres e dados operacionais da busca.
+   O PDF público também NÃO leva os dados embutidos para importação.
+   ========================================================= */
+const PUBLIC_SECTIONS = [
+  { letter:'1', title:'Visto pela última vez', keys:['municipioLocal','upvLocal','upvData','upvHora'] },
+  { letter:'2', title:'Identificação', keys:['pApelido','pIdioma'] },
+  { letter:'3', title:'Roupas e objetos', keys:['roupasItens','usavaMochila'] },
+  { letter:'4', title:'Acompanhante e veículo', keys:['acompAnimal','conduziaVeiculo','veicTipo','veicMarca','veicModelo','veicCor'] },
+];
+const FIELD_BY_KEY = {};
+SECTIONS.forEach(s=>s.fields.forEach(f=>{ FIELD_BY_KEY[f.k] = f; }));
+const PUBLIC_LABELS = { upvLocal:'Local', upvData:'Data', upvHora:'Hora', municipioLocal:'Município / localidade' };
+
+function fmtDateBR(v){
+  const m = String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[3]+'/'+m[2]+'/'+m[1] : String(v||'');
+}
+function buildPublicSectionsData(ficha){
+  const d = ficha.data, secs = [];
+  PUBLIC_SECTIONS.forEach(ps=>{
+    const rows = [];
+    ps.keys.forEach(k=>{
+      const f = FIELD_BY_KEY[k]; if(!f) return;
+      if(f.showIf && !isTrue(d[f.showIf])) return;
+      const label = PUBLIC_LABELS[k] || f.l;
+      const v = d[k];
+      if(f.t==='bool'){
+        if(v==='sim') rows.push({label, value:'Sim'});
+      } else if(f.t==='booldetail'){
+        const cur = v||{};
+        if(cur.val==='sim') rows.push({label, value: cur.detail ? 'Sim — '+cur.detail : 'Sim'});
+      } else if(v){
+        rows.push({label, value: f.t==='date' ? fmtDateBR(v) : String(v)});
+      }
+    });
+    if(rows.length) secs.push({letter:ps.letter, title:ps.title, rows});
+  });
+  secs.push({letter:'!', title:'Viu esta pessoa?', rows:[
+    {label:'Ligue', value:'193 — Corpo de Bombeiros Militar do Espírito Santo (gratuito, 24 h)'},
+    {label:'Ou', value:'190 — Polícia Militar'},
+    {label:'Informe', value:'Local, horário e direção em que a pessoa seguia. Se possível, permaneça no local e mantenha contato visual até a chegada das equipes.'},
+  ]});
+  return secs;
+}
+function buildPublicPdf(ficha){
+  return renderFichaPdf(ficha, buildPublicSectionsData(ficha), {pub:true},
+    'Pessoa Desaparecida - Formulario Publico', 'CBMES_PUBLICO_V1');
+}
+function buildPublicFileName(ficha){ return 'PUBLICO - '+buildFileName(ficha); }
+
+
+/* =========================================================
+   NÚMERO FUNCIONAL — verificação na planilha de militares
+   A planilha é consultada pelo servidor (/api/nf). O endereço dela fica
+   numa variável de ambiente da Vercel — NUNCA neste arquivo, que é público.
+   Sem internet: aceita um NF já verificado neste aparelho nos últimos 30 dias.
+   ========================================================= */
+const NF_CACHE_KEY = 'cbmes_nf_verificados_v1', NF_LAST_KEY = 'cbmes_nf_ultimo_v1';
+const NF_OFFLINE_DAYS = 30;
+function normNF(s){ return String(s||'').toUpperCase().replace(/[^0-9A-Z]/g,'').replace(/^0+(?=.)/,''); }
+function nfCacheLoad(){ try{ const v = JSON.parse(localStorage.getItem(NF_CACHE_KEY)||'{}'); return (v && typeof v==='object') ? v : {}; }catch(e){ return {}; } }
+function nfCacheSave(c){ try{ localStorage.setItem(NF_CACHE_KEY, JSON.stringify(c)); }catch(e){} }
+
+async function verifyNF(nfRaw){
+  const key = normNF(nfRaw);
+  if(!key) throw new Error('Informe o Número Funcional.');
+  let resp = null, j = null;
+  try{
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>ctrl.abort(), 15000);
+    resp = await fetch('/api/nf', {
+      method:'POST', cache:'no-store', signal:ctrl.signal,
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({nf: String(nfRaw).trim()})
+    });
+    clearTimeout(t);
+    try{ j = await resp.json(); }catch(e){ j = null; }
+  }catch(err){ resp = null; }
+
+  if(resp && j){
+    if(resp.ok && j.ok && j.nome){
+      const rec = { nome:j.nome, nf:j.nf||String(nfRaw).trim(), posto:j.posto||'', at:Date.now() };
+      const c = nfCacheLoad(); c[key] = rec; nfCacheSave(c);
+      return Object.assign({offline:false}, rec);
+    }
+    if(j.error==='nf_nao_encontrado'){
+      const c = nfCacheLoad(); if(c[key]){ delete c[key]; nfCacheSave(c); }
+      throw new Error('Número Funcional não encontrado na planilha de militares.');
+    }
+    if(j.error==='muitas_tentativas') throw new Error('Muitas tentativas seguidas. Aguarde 1 minuto e tente novamente.');
+  }
+  /* sem resposta válida do servidor (sem internet, servidor fora, planilha indisponível) */
+  const cached = nfCacheLoad()[key];
+  if(cached && Date.now()-cached.at < NF_OFFLINE_DAYS*864e5) return Object.assign({offline:true}, cached);
+  if(!resp) throw new Error('Sem conexão: este NF ainda não foi verificado neste aparelho. Conecte-se à internet uma vez para validar.');
+  if(j && j.error==='nao_configurado') throw new Error('A verificação de NF ainda não foi configurada no servidor (planilha não definida).');
+  throw new Error('Não foi possível consultar a planilha de militares agora. Tente novamente em instantes.');
+}
+
+/* janela que pede o NF; devolve {nome, nf, posto, emitidoEm} ou null se cancelar */
+function nfModal(){
+  return new Promise(resolve=>{
+    let last = ''; try{ last = localStorage.getItem(NF_LAST_KEY)||''; }catch(e){}
+    const bg = document.createElement('div'); bg.id='modal-bg';
+    bg.innerHTML = '<div id="modal" role="dialog" aria-modal="true" aria-labelledby="nf-title">'+
+      '<div class="mtitle" id="nf-title">Identificação do militar</div>'+
+      '<div class="mbody">O PDF completo contém dados pessoais sensíveis da vítima. Informe seu Número Funcional: seu nome completo e NF serão impressos no rodapé de todas as páginas.</div>'+
+      '<input class="minput" id="nf-input" type="text" inputmode="numeric" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Número Funcional (NF)" aria-label="Número Funcional" value="'+escapeHtml(last)+'">'+
+      '<div class="merr" id="nf-err" aria-live="polite"></div>'+
+      '<div class="mrow"><button class="btn ghost" id="mcancel">Cancelar</button><button class="btn primary" id="mok">Verificar e gerar</button></div>'+
+    '</div>';
+    document.body.appendChild(bg);
+    const input = bg.querySelector('#nf-input'), err = bg.querySelector('#nf-err'), ok = bg.querySelector('#mok');
+    let busy = false;
+    const close = (v)=>{ bg.remove(); resolve(v); };
+    bg.addEventListener('click', e=>{ if(e.target===bg && !busy) close(null); });
+    bg.querySelector('#mcancel').onclick = ()=>{ if(!busy) close(null); };
+    const submit = async ()=>{
+      if(busy) return;
+      busy = true; ok.disabled = true; err.className='merr ok'; err.textContent = 'Verificando na planilha de militares…';
+      try{
+        const r = await verifyNF(input.value);
+        try{ localStorage.setItem(NF_LAST_KEY, input.value.trim()); }catch(e){}
+        close({ nome:r.nome, nf:r.nf, posto:r.posto, offline:r.offline, emitidoEm:new Date().toISOString() });
+      }catch(e){
+        busy = false; ok.disabled = false; err.className='merr'; err.textContent = e.message;
+        input.focus(); input.select();
+      }
+    };
+    ok.onclick = submit;
+    input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); submit(); } });
+    setTimeout(()=>{ input.focus(); input.select(); }, 30);
   });
 }
 
@@ -2857,11 +3021,16 @@ function formShell(app, ficha, sections, opts){
     const ok = await confirmModal(opts.delTitle, opts.delBody);
     if(ok){ CUR_STORE.remove(ficha.id); toast(opts.delDone); if(opts.hubTab) state.hubTab = opts.hubTab; navigate('guia'); }
   };
-  footer.querySelector('#btn-pdf').onclick = ()=>{
+  footer.querySelector('#btn-pdf').onclick = async ()=>{
+    let emissor = null;
+    if(opts.requireNF){
+      emissor = await nfModal();
+      if(!emissor) return;
+    }
     try{
-      const bytes = opts.buildPdf(ficha);
+      const bytes = opts.buildPdf(ficha, emissor);
       downloadBlob(bytes, opts.fileName(ficha), 'application/pdf');
-      toast(opts.pdfDone);
+      toast(emissor ? 'PDF emitido por '+emissor.nome+(emissor.offline?' (NF verificado anteriormente, sem internet)':'')+'.' : opts.pdfDone);
     }catch(err){
       console.error(err);
       toast('Erro ao gerar PDF: '+err.message, true);
@@ -2873,16 +3042,27 @@ function formShell(app, ficha, sections, opts){
 function renderForm(app){
   const ficha = QStore.get(state.id);
   if(!ficha){ state.hubTab='q'; navigate('guia'); return; }
-  formShell(app, ficha, SECTIONS, {
+  const footer = formShell(app, ficha, SECTIONS, {
     hubTab:'q',
-    pdfLabel:'Gerar PDF (imprimir / salvar)',
+    pdfLabel:'Gerar PDF completo (exige Número Funcional)',
+    requireNF: true,
     buildPdf: buildPdf, fileName: buildFileName,
     pdfDone:'PDF gerado. Esse mesmo arquivo pode ser importado depois por outro operador.',
     delLabel:'Excluir questionário',
     delTitle:'Excluir este questionário?',
     delBody:'Isso remove o questionário e todas as respostas deste aparelho. Se precisar recuperar, será necessário importar novamente um PDF gerado anteriormente.',
     delDone:'Questionário excluído.',
+    extraButtonHtml:`<button class="btn block" id="btn-pdf-pub">Gerar Formulário Público (sem dados sensíveis)</button>`,
   });
+  footer.querySelector('#btn-pdf-pub').onclick = ()=>{
+    try{
+      downloadBlob(buildPublicPdf(ficha), buildPublicFileName(ficha), 'application/pdf');
+      toast('Formulário público gerado: só foto, características, vestuário e último avistamento (LGPD).');
+    }catch(err){
+      console.error(err);
+      toast('Erro ao gerar PDF: '+err.message, true);
+    }
+  };
 }
 
 function renderGuiaForm(app){

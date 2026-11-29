@@ -1,5 +1,5 @@
 /* Service worker — uso offline. Aumente CACHE_VERSION ao publicar uma nova versão. */
-const CACHE_VERSION = 'busca-pp-v1';
+const CACHE_VERSION = 'busca-pp-v2';
 const PRECACHE = ['./','index.html','pdf-lib.min.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png',
   'GUIA_DE_COMANDO_EM_BRANCO.pdf','GUIA_PRATICO_POP_BAR-001.pdf','POP_BAR-001.pdf',
   'FICHA_PERFIL_ABATIDO.pdf','FICHA_PERFIL_AUTISTA.pdf','FICHA_PERFIL_CACADOR.pdf','FICHA_PERFIL_CAMINHANTE.pdf',
