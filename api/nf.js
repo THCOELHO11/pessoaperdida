@@ -94,7 +94,7 @@ function buildMap(rows) {
     ]);
     if (iNF < 0 || iNome < 0) continue;
     const iPosto = findCol(h, 'PLANILHA_COL_POSTO', [
-      x => /^POSTO/.test(x), x => /GRADUACAO/.test(x), x => x === 'P/G' || x === 'PG' || x === 'POSTO/GRAD',
+      x => /^POSTO?\b/.test(x), x => /^POST ?\/ ?GRAD/.test(x), x => /GRADUACAO/.test(x), x => x === 'P/G' || x === 'PG',
     ]);
     const map = new Map();
     for (let k = r + 1; k < rows.length; k++) {
